@@ -29,14 +29,14 @@ RSpec.describe 'Authentication' do
       invalid_params = { user: { email: 'invalid_email', password: 'password123' } }
       post '/api/v1/auth', params: invalid_params, as: :json
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
     end
 
     it 'returns 422 when email already exists' do
       create(:user, email: 'test@example.com')
       post '/api/v1/auth', params: user_params, as: :json
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
     end
   end
 

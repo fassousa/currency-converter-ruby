@@ -103,7 +103,7 @@ RSpec.describe 'Api::V1::Transactions' do
               post '/api/v1/transactions', params: invalid_params, headers: auth_headers
             end.not_to change(Transaction, :count)
 
-            expect(response).to have_http_status(:unprocessable_entity)
+            expect(response).to have_http_status(:unprocessable_content)
             expect(json_response['error']).to be_present
           end
         end

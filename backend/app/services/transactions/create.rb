@@ -46,7 +46,7 @@ module Transactions
 
       raise ApplicationError.new(
         errors.join(', '),
-        status: :unprocessable_entity,
+        status: :unprocessable_content,
         error_code: 'validation_error',
         details: { errors: errors },
       )

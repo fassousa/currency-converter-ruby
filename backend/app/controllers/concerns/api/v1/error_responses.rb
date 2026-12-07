@@ -12,7 +12,7 @@ module Api
 
         # ActiveRecord errors
         rescue_from ActiveRecord::RecordNotFound, with: :render_not_found
-        rescue_from ActiveRecord::RecordInvalid, with: :render_unprocessable_entity
+        rescue_from ActiveRecord::RecordInvalid, with: :render_unprocessable_content
         rescue_from ActionController::ParameterMissing, with: :render_bad_request
 
         # Custom application errors - more specific ones last so they take precedence
@@ -38,8 +38,8 @@ module Api
         render_error(exception.message, :not_found, 'RESOURCE_NOT_FOUND')
       end
 
-      def render_unprocessable_entity(exception)
-        render_error(exception.message, :unprocessable_entity, 'VALIDATION_ERROR')
+      def render_unprocessable_content(exception)
+        render_error(exception.message, :unprocessable_content, 'VALIDATION_ERROR')
       end
 
       def render_bad_request(exception)

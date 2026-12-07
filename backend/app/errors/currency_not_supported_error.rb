@@ -6,7 +6,7 @@ class CurrencyNotSupportedError < ApplicationError
     @currency = currency
     super(
       message || "Currency '#{currency}' is not supported",
-      status: :unprocessable_entity,
+      status: :unprocessable_content,
       error_code: 'currency_not_supported',
       details: {
         currency: currency,

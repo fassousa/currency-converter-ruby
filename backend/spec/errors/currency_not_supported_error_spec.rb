@@ -6,7 +6,7 @@ RSpec.describe CurrencyNotSupportedError do
   it 'has correct attributes and supports custom message' do
     error = described_class.new('XYZ')
     expect(error.message).to eq("Currency 'XYZ' is not supported")
-    expect(error.status).to eq(:unprocessable_entity)
+    expect(error.status).to eq(:unprocessable_content)
     expect(error.error_code).to eq('currency_not_supported')
     expect(error.details).to include(currency: 'XYZ', supported_currencies: Transaction::SUPPORTED_CURRENCIES)
 
