@@ -33,7 +33,10 @@ module Transactions
         from_value: from_value,
         to_value: to_value,
         rate: rate,
-      ).tap(&:save!)
+      ).tap do |transaction|
+        transaction.save!
+        emit_transaction_created_event(transaction)
+      end
     end
 
     private
@@ -56,12 +59,32 @@ module Transactions
     end
 
     def fetch_exchange_rate(from_currency, to_currency)
-      Rails.logger.info("Fetching exchange rate: #{from_currency} -> #{to_currency}")
+      Rails.event.notify('exchange_rate.fetch_started', from_currency: from_currency, to_currency: to_currency)
 
       @exchange_rate_provider.fetch_rate(
         from: from_currency,
         to: to_currency,
-      ).tap { |rate| Rails.logger.info("Exchange rate fetched: #{rate}") }
+      ).tap do |rate|
+        Rails.event.notify(
+          'exchange_rate.fetched',
+          from_currency: from_currency,
+          to_currency: to_currency,
+          rate: rate.to_s,
+        )
+      end
+    end
+
+    def emit_transaction_created_event(transaction)
+      Rails.event.notify(
+        'transaction.created',
+        transaction_id: transaction.id,
+        user_id: @user.id,
+        from_currency: transaction.from_currency,
+        to_currency: transaction.to_currency,
+        from_value: transaction.from_value.to_s,
+        to_value: transaction.to_value.to_s,
+        rate: transaction.rate.to_s,
+      )
     end
 
     def calculate_converted_value(from_value, rate)
