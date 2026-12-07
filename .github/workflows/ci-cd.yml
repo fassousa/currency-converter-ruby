@@ -12,8 +12,13 @@ env:
 
 jobs:
   test:
-    name: Test & Lint
+    name: Test & Lint (${{ matrix.gemfile }})
     runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        gemfile: [Gemfile, Gemfile.next]
 
     services:
       postgres:
@@ -41,6 +46,7 @@ jobs:
           --health-retries 5
 
     env:
+      BUNDLE_GEMFILE: ${{ matrix.gemfile }}
       RAILS_ENV: test
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/currency_converter_test
       REDIS_URL: redis://localhost:6379/0
@@ -54,11 +60,12 @@ jobs:
         with:
           ruby-version: ${{ env.RUBY_VERSION }}
           bundler-cache: true
+          cache-version: ${{ matrix.gemfile }}
           working-directory: ${{ env.BACKEND_DIR }}
 
       - name: Setup database
         working-directory: ${{ env.BACKEND_DIR }}
-        run: bin/rails db:create db:schema:load
+        run: bundle exec rails db:create db:schema:load
 
       - name: Run RuboCop
         working-directory: ${{ env.BACKEND_DIR }}
@@ -72,7 +79,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: coverage-report
+          name: coverage-report-${{ matrix.gemfile }}
           path: ${{ env.BACKEND_DIR }}/coverage/
           retention-days: 7
 
