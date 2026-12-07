@@ -144,6 +144,15 @@ RSpec.describe User do
     end
   end
 
+  describe 'normalization' do
+    it 'strips and downcases email on assignment and queries' do
+      user = create(:user, email: '  Fagnner.Sousa@Example.COM ')
+
+      expect(user.email).to eq('fagnner.sousa@example.com')
+      expect(described_class.find_by(email: ' FAGNNER.SOUSA@example.com ')).to eq(user)
+    end
+  end
+
   describe 'uniqueness validation' do
     it 'prevents duplicate emails' do
       create(:user, email: 'test@example.com')

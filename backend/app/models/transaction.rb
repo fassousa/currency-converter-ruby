@@ -6,6 +6,9 @@ class Transaction < ApplicationRecord
   # Supported currencies
   SUPPORTED_CURRENCIES = %w[BRL USD EUR JPY].freeze
 
+  # Declarative normalization for persistence and queries
+  normalizes :from_currency, :to_currency, with: ->(code) { code.to_s.strip.upcase }
+
   # Validations
   validates :from_currency, presence: true, inclusion: { in: SUPPORTED_CURRENCIES }
   validates :to_currency, presence: true, inclusion: { in: SUPPORTED_CURRENCIES }

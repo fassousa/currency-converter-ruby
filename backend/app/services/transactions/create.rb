@@ -19,6 +19,9 @@ module Transactions
     # @raises [ExchangeRateUnavailableError] When rate cannot be fetched
     # @raises [ActiveRecord::RecordInvalid] When transaction validation fails
     def call(from_currency:, to_currency:, from_value:)
+      from_currency = Transaction.normalize_value_for(:from_currency, from_currency)
+      to_currency = Transaction.normalize_value_for(:to_currency, to_currency)
+
       validate_params!(from_currency, to_currency, from_value)
 
       rate = fetch_exchange_rate(from_currency, to_currency)

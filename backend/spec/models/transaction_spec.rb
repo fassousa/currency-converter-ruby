@@ -130,6 +130,17 @@ RSpec.describe Transaction do
     end
   end
 
+  describe 'normalization' do
+    it 'strips and uppercases currency codes on assignment and queries' do
+      user = create(:user)
+      transaction = create(:transaction, user: user, from_currency: ' usd ', to_currency: 'brl')
+
+      expect(transaction.from_currency).to eq('USD')
+      expect(transaction.to_currency).to eq('BRL')
+      expect(described_class.by_currency_pair('usd', ' brl ')).to include(transaction)
+    end
+  end
+
   describe 'database constraints' do
     it 'enforces user foreign key constraint' do
       transaction = build(:transaction)

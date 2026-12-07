@@ -14,6 +14,8 @@ class User < ApplicationRecord
 
   has_many :transactions, dependent: :destroy
 
+  normalizes :email, with: ->(email) { email.to_s.strip.downcase }
+
   before_create :set_jti
 
   validates :email, presence: true, uniqueness: true
