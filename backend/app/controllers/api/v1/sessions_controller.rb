@@ -12,7 +12,7 @@ module Api
                status: :ok
       end
 
-      def respond_to_on_destroy
+      def respond_to_on_destroy(**_opts)
         # `current_user` may be nil if the token is invalid/expired — Devise will handle that.
         if current_user
           sign_out(current_user)
