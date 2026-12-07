@@ -9,7 +9,11 @@ end
 ruby '3.4.13'
 
 # Bundle edge Rails instead: gem "rails", github: "rails/rails", branch: "main"
-gem 'rails', '~> 7.2.4'
+if next?
+  gem 'rails', '~> 8.0.5', '>= 8.0.5.2'
+else
+  gem 'rails', '~> 7.2.4'
+end
 
 # Use sqlite3 for development and test, postgresql for production
 gem 'pg', '~> 1.1', group: :production
@@ -89,7 +93,11 @@ group :test do
   gem 'simplecov', '~> 0.22', require: false
 
   # N+1 query detection
-  gem 'bullet', '~> 7.0'
+  if next?
+    gem 'bullet', '~> 8.0'
+  else
+    gem 'bullet', '~> 7.0'
+  end
 end
 
 group :development do
