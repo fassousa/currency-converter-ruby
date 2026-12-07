@@ -8,8 +8,12 @@ end
 
 ruby '3.4.13'
 
-# Bundle edge Rails instead: gem "rails", github: "rails/rails", branch: "main"
-gem 'rails', '~> 8.1.4', '>= 8.1.4.1'
+# Bundle edge Rails in Gemfile.next for continuous forward-compatibility checks
+if next?
+  gem 'rails', github: 'rails/rails', branch: 'main'
+else
+  gem 'rails', '~> 8.1.4', '>= 8.1.4.1'
+end
 
 # Use sqlite3 for development and test, postgresql for production
 gem 'pg', '~> 1.1', group: :production

@@ -14,6 +14,7 @@ jobs:
   test:
     name: Test & Lint (${{ matrix.gemfile }})
     runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.gemfile == 'Gemfile.next' }}
 
     strategy:
       fail-fast: false
