@@ -66,8 +66,9 @@ gem 'faraday-retry'
 # Pagination
 gem 'kaminari', '~> 1.2'
 
-# Caching
+# Caching & Background Jobs (database-backed, zero Redis)
 gem 'solid_cache'
+gem 'solid_queue'
 
 # Structured logging
 gem 'lograge', '~> 0.14'
