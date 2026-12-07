@@ -6,7 +6,7 @@ def next?
   File.basename(__FILE__) == 'Gemfile.next'
 end
 
-ruby '3.3.5'
+ruby '3.4.13'
 
 # Bundle edge Rails instead: gem "rails", github: "rails/rails", branch: "main"
 gem 'rails', '~> 7.2.4'
