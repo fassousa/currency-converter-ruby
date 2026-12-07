@@ -67,7 +67,7 @@ gem 'faraday-retry'
 gem 'kaminari', '~> 1.2'
 
 # Caching
-gem 'redis', '~> 5.0'
+gem 'solid_cache'
 
 # Structured logging
 gem 'lograge', '~> 0.14'

@@ -63,16 +63,8 @@ Rails.application.configure do
   # want to log everything, set the level to "debug".
   config.log_level = ENV.fetch("RAILS_LOG_LEVEL", "info")
 
-  # Cache store: Use Redis if REDIS_URL is provided, otherwise fallback to memory_store
-  if ENV['REDIS_URL'].present?
-    config.cache_store = :redis_cache_store, {
-      url: ENV['REDIS_URL'],
-      namespace: 'currency_converter_cache',
-      expires_in: 24.hours
-    }
-  else
-    config.cache_store = :memory_store
-  end
+  # Replace the default in-process memory cache store with a durable database-backed Solid Cache store.
+  config.cache_store = :solid_cache_store
 
   # Use a real queuing backend for Active Job (and separate queues per environment).
   # config.active_job.queue_adapter = :resque

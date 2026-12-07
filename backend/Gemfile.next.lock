@@ -122,7 +122,6 @@ GEM
       activesupport (>= 3.0.0)
       uniform_notifier (~> 1.11)
     concurrent-ruby (1.3.8)
-    connection_pool (3.0.3)
     crack (1.0.0)
       bigdecimal
       rexml
@@ -326,10 +325,6 @@ GEM
       prism (>= 1.6.0)
       rbs (>= 4.0.0)
       tsort
-    redis (5.4.1)
-      redis-client (>= 0.22.0)
-    redis-client (0.26.1)
-      connection_pool
     regexp_parser (2.12.0)
     reline (0.7.0)
       io-console (~> 0.5)
@@ -420,6 +415,10 @@ GEM
       simplecov_json_formatter (~> 0.1)
     simplecov-html (0.13.2)
     simplecov_json_formatter (0.1.4)
+    solid_cache (1.0.10)
+      activejob (>= 7.2)
+      activerecord (>= 7.2)
+      railties (>= 7.2)
     sqlite3 (2.10.2-aarch64-linux-gnu)
     sqlite3 (2.10.2-aarch64-linux-musl)
     sqlite3 (2.10.2-arm-linux-gnu)
@@ -492,7 +491,6 @@ DEPENDENCIES
   rack-attack
   rack-cors
   rails!
-  redis (~> 5.0)
   rspec-rails (~> 8.0)
   rswag (~> 2.13)
   rubocop (= 1.81.1)
@@ -501,6 +499,7 @@ DEPENDENCIES
   rubocop-rspec (~> 2.26)
   shoulda-matchers (~> 5.3)
   simplecov (~> 0.22)
+  solid_cache
   sqlite3 (>= 1.4)
   tzinfo-data
   webmock (~> 3.18)
