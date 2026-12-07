@@ -9,11 +9,7 @@ end
 ruby '3.3.5'
 
 # Bundle edge Rails instead: gem "rails", github: "rails/rails", branch: "main"
-if next?
-  gem 'rails', '~> 7.2.4'
-else
-  gem 'rails', '~> 7.1.5', '>= 7.1.5.2'
-end
+gem 'rails', '~> 7.2.4'
 
 # Use sqlite3 for development and test, postgresql for production
 gem 'pg', '~> 1.1', group: :production
