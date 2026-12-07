@@ -4,9 +4,9 @@
 
 > **Senior Ruby on Rails Developer Showcase Project**
 >
-> A production-ready Rails 7.1 API for real-time currency conversion with JWT authentication, comprehensive test coverage (TDD), and cloud deployment featuring automated Scale-to-Zero orchestration.
+> A production-ready **Rails 8.1** (`8.1.4.1`) & **Ruby 3.4** (`3.4.13`, YJIT) API for real-time currency conversion with JWT authentication, Solid Cache & Solid Queue, dual-boot CI against `rails/rails` `main`, comprehensive test coverage (TDD), and cloud deployment featuring automated Scale-to-Zero orchestration.
 
-🌐 **Live Application:** https://currency-converter-ruby.fly.dev | 📚 **Interactive API Docs:** https://currency-converter-ruby.fly.dev/api-docs | ✅ **190 tests passing** (79% coverage)
+🌐 **Live Application:** https://currency-converter-ruby.fly.dev | 📚 **Interactive API Docs:** https://currency-converter-ruby.fly.dev/api-docs | ✅ **127 specs passing** (82% coverage)
 
 ---
 
@@ -14,13 +14,13 @@
 
 | Dimension | Architecture & Implementation | Evidence / Code |
 | :--- | :--- | :--- |
-| **Clean Rails 7.1 Architecture** | API-only mode, Bootsnap optimization, Puma web server, and Service Objects pattern isolating business logic | [Gemfile](backend/Gemfile) • [Services](backend/app/services/) |
+| **Clean Rails 8.1 Architecture** | API-only mode on **Ruby 3.4 + YJIT**, Dual-Boot (`Gemfile.next` tracking Rails `main`), Puma, and Service Objects isolating business logic | [Gemfile](backend/Gemfile) • [Gemfile.next](backend/Gemfile.next) • [Services](backend/app/services/) |
 | **Relational Database** | Managed PostgreSQL (Supabase) via Supavisor Transaction Pooler, SSL encryption, and auto-migrations on deploy | [database.yml](backend/config/database.yml) • [Schema](backend/db/schema.rb) |
-| **Resilient Caching Strategy** | Fault-tolerant 24h caching for exchange rates with graceful fallback from Redis to memory store | [ExchangeRateProvider](backend/app/services/exchange_rate_provider.rb) • [redis.rb](backend/config/initializers/redis.rb) |
-| **Test-Driven Development (TDD)** | 190+ specs (Request, Service, Model, Serializer) with 79% code coverage via RSpec & FactoryBot | `bundle exec rspec` • [spec/](backend/spec/) |
-| **Cloud Native & DevOps** | Multi-stage Docker container deployed to **Fly.io** with automated **Scale-to-Zero** architecture | [Dockerfile](backend/Dockerfile) • [fly.toml](backend/fly.toml) |
-| **Defense-in-Depth Security** | Devise JWT stateless authentication, Rack::Attack rate limiting, Brakeman static analysis & Bundler Audit | [rack_attack.rb](backend/config/initializers/rack_attack.rb) • [Devise](backend/config/initializers/devise.rb) |
-| **Observability & Reliability** | JSON-structured logging via Lograge, dual health-check probes (`/up` & `/api/v1/health`), strict RuboCop linting | [HealthController](backend/app/controllers/api/v1/health_controller.rb) • [.rubocop.yml](backend/.rubocop.yml) |
+| **Zero-Redis Solid Trifecta** | Database-backed **Solid Cache** (24h exchange rate caching) & **Solid Queue** with `ActiveJob::Continuable` resumable rate warming | [cache.yml](backend/config/cache.yml) • [queue.yml](backend/config/queue.yml) • [WarmExchangeRatesJob](backend/app/jobs/warm_exchange_rates_job.rb) |
+| **Test-Driven Development (TDD)** | 127 RSpec examples across Rails 8.1 & `8.2.0.alpha` (~82% SimpleCov coverage) with FactoryBot & WebMock | `bundle exec rspec` • [spec/](backend/spec/) |
+| **Cloud Native & DevOps** | Multi-stage Docker container (Ruby 3.4.13) deployed to **Fly.io** with automated **Scale-to-Zero** architecture | [Dockerfile](backend/Dockerfile) • [fly.toml](backend/fly.toml) |
+| **Defense-in-Depth Security** | Devise JWT stateless authentication, Rails 8 controller `rate_limit` + Rack::Attack, Brakeman & Bundler Audit | [RateLimitResponder](backend/app/controllers/concerns/api/v1/rate_limit_responder.rb) • [rack_attack.rb](backend/config/initializers/rack_attack.rb) |
+| **Observability & Reliability** | Rails 8.1 Structured Event Reporting (`Rails.event`) + Lograge JSON logs, dual health checks (`/up` & `/api/v1/health`), strict RuboCop | [StructuredJsonEventSubscriber](backend/app/subscribers/structured_json_event_subscriber.rb) • [.rubocop.yml](backend/.rubocop.yml) |
 | **Interactive API Spec** | OpenAPI 3.0 specification with live Swagger UI allowing interactive browser testing | [Swagger UI](https://currency-converter-ruby.fly.dev/api-docs) • [swagger.yaml](backend/swagger/v1/swagger.yaml) |
 
 ---
@@ -47,22 +47,23 @@ rails server
 - Repository pattern for external API calls
 - Custom error handling with proper HTTP status codes
 
-**Performance:**
-- Redis caching (24hr TTL for exchange rates)
-- Database indexes on foreign keys and search columns
-- N+1 query prevention with eager loading
+**Performance & Background Jobs:**
+- Solid Cache (PostgreSQL-backed, 24hr TTL for exchange rates, zero external Redis dependency)
+- Solid Queue + recurring `WarmExchangeRatesJob` using Rails 8.1 `ActiveJob::Continuable`
+- Declarative `normalizes` on `Transaction` and `User` for canonical storage & cache lookups
+- Database indexes on foreign keys and search columns; N+1 query prevention (Bullet)
 
 **Security:**
-- JWT authentication (Devise)
-- Rate limiting: 100 req/min (Rack::Attack)
-- Security scanning: Brakeman + Bundler Audit
+- JWT authentication (Devise + `devise-jwt`)
+- Endpoint-specific Rails 8 `rate_limit` + Rack::Attack IP throttling (`RATE_LIMIT_EXCEEDED` JSON 429)
+- Security scanning: Brakeman + Bundler Audit on both `Gemfile.lock` & `Gemfile.next.lock`
 - HTTPS with Let's Encrypt SSL
 
 **Quality Assurance:**
-- 190 RSpec tests with FactoryBot
-- RuboCop linting with Rails best practices
-- 79% code coverage (SimpleCov)
-- CI/CD pipeline with automated tests
+- 127 RSpec examples with FactoryBot & WebMock (verified against Rails 8.1 and Rails `main` via Dual-Boot)
+- RuboCop linting with Rails best practices (0 offenses)
+- ~82% line coverage (SimpleCov)
+- CI/CD pipeline with Dual-Boot test matrix (`Gemfile` & `Gemfile.next`)
 
 📖 **Deep dive:** [Architecture Decisions](ARCHITECTURE_DECISIONS.md) | [Development Guide](DEVELOPMENT.md) | [Deployment Guide](DEPLOYMENT.md)
 
@@ -82,10 +83,11 @@ rails server
 ## 🧪 Testing & Quality
 
 ```bash
-bundle exec rspec              # Run all tests (190 passing)
-bundle exec rubocop            # Lint code style
-bundle exec brakeman           # Security vulnerability scan
-open coverage/index.html       # View test coverage report
+bundle exec rspec                              # Run all tests (127 passing)
+BUNDLE_GEMFILE=Gemfile.next bundle exec rspec  # Verify against Rails main (Dual-Boot)
+bundle exec rubocop                            # Lint code style
+bundle exec brakeman                           # Security vulnerability scan
+open coverage/index.html                       # View test coverage report
 ```
 
 **Test Coverage Breakdown:**
@@ -109,12 +111,12 @@ open coverage/index.html       # View test coverage report
 
 ## 🛠️ Tech Stack
 
-**Backend:** Rails 7.1 | PostgreSQL (Supabase) | Redis / Memory Store  
-**Auth:** Devise + JWT (devise-jwt)  
-**Testing:** RSpec | FactoryBot | SimpleCov | Shoulda Matchers  
+**Backend:** Rails 8.1 (`8.1.4.1`) | Ruby 3.4 (`3.4.13` + YJIT) | PostgreSQL (Supabase) | Solid Cache & Solid Queue  
+**Auth & Rate Limiting:** Devise + JWT (`devise-jwt`) | Rails 8 `rate_limit` | Rack::Attack  
+**Testing & Dual-Boot:** RSpec | `Gemfile.next` (`rails/rails` `main`) | FactoryBot | SimpleCov | Shoulda Matchers  
 **Quality:** RuboCop | Brakeman | Bundler Audit  
 **DevOps:** Fly.io (Scale-to-Zero) | Docker | Puma | GitHub Actions  
-**Monitoring:** Lograge | Rack::Attack | Health Checks  
+**Observability:** `Rails.event` (`StructuredJsonEventSubscriber`) | Lograge | Health Checks  
 
 ---
 

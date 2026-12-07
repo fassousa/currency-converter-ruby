@@ -16,7 +16,7 @@ Use PostgreSQL in production for robustness and SQLite for local dev to remove f
 
 ## Docker Configuration## Docker Configuration
 
-Docker-compose models the production stack (web, db, redis) for reproducible environments and onboarding; local sqlite supports quick development without containers when desired; Procfile.dev enables local development with Foreman or Overmind.Docker-compose models the production stack (web, db, redis) for reproducible environments and onboarding; local sqlite supports quick development without containers when desired; Procfile.dev enables local development with Foreman or Overmind.
+Docker-compose models the production stack (web, db) with PostgreSQL-backed Solid Cache and Solid Queue; local sqlite supports quick development without containers when desired; Procfile.dev enables local development with Foreman or Overmind.
 
 
 
@@ -52,13 +52,13 @@ Use dedicated serializer classes (TransactionSerializer) for consistent JSON for
 
 ## Caching & Performance## Caching & Performance
 
-Redis cache for exchange rates (24-hour TTL, daily cache keys: `exchange_rate:FROM:TO:YYYY-MM-DD`); performance monitoring middleware logs all API requests and warns on slow requests (>1000ms threshold); implements cache hit/miss logging for observability; Bullet gem detects N+1 queries in development/test.Redis cache for exchange rates (24-hour TTL, daily cache keys: `exchange_rate:FROM:TO:YYYY-MM-DD`); performance monitoring middleware logs all API requests and warns on slow requests (>1000ms threshold); implements cache hit/miss logging for observability; Bullet gem detects N+1 queries in development/test.
+Solid Cache (database-backed, replacing Redis) stores exchange rates (24-hour TTL, daily cache keys: `exchange_rate:FROM:TO:YYYY-MM-DD`), while Solid Queue handles background and recurring jobs (`WarmExchangeRatesJob` with `ActiveJob::Continuable`); performance monitoring middleware logs API requests and warns on slow requests (>1000ms threshold); Bullet gem detects N+1 queries in development/test.
 
 
 
 ## Logging & Monitoring## Logging & Monitoring
 
-ApiCallLogger service provides structured JSON logging for external API calls (request/response/duration); performance monitoring middleware tracks request duration and logs slow requests; cache operations logged (hit/miss events); error responses include correlation data for debugging; all logs timestamped in ISO8601 format.ApiCallLogger service provides structured JSON logging for external API calls (request/response/duration); performance monitoring middleware tracks request duration and logs slow requests; cache operations logged (hit/miss events); error responses include correlation data for debugging; all logs timestamped in ISO8601 format.
+ApiCallLogger and Transactions::Create emit structured events via Rails 8.1 Structured Event Reporting (`Rails.event`) formatted to JSON by `StructuredJsonEventSubscriber`; performance monitoring middleware tracks request duration and logs slow requests; error responses include correlation data (`request_id`, `user_id`) for debugging.
 
 
 
@@ -76,7 +76,7 @@ Comprehensive RSpec test suite (117 examples, 0 failures) with FactoryBot for te
 
 ## CI/CD and Deployment## CI/CD and Deployment
 
-GitHub Actions workflow for CI/CD with PostgreSQL and Redis services; automated testing, linting (RuboCop), and coverage reporting; deployment to DigitalOcean App Platform with automatic migrations; Docker-based deployment with health checks; environment-specific configurations.GitHub Actions workflow for CI/CD with PostgreSQL and Redis services; automated testing, linting (RuboCop), and coverage reporting; deployment to DigitalOcean App Platform with automatic migrations; Docker-based deployment with health checks; environment-specific configurations.
+GitHub Actions workflow for CI/CD with PostgreSQL and a Dual-Boot test matrix (`Gemfile` on Rails 8.1 and `Gemfile.next` on `rails/rails` `main`); automated testing (RSpec), linting (RuboCop), security checks (Brakeman + Bundler Audit), and Docker deployment to Fly.io with Scale-to-Zero and release migrations (`./bin/rails db:prepare`).
 
 
 
@@ -94,13 +94,13 @@ API-first design enables any frontend framework; comprehensive API documentation
 
 ## Secrets and Environment## Secrets and Environment
 
-Store secrets outside the repository; provide `.env.example` for local onboarding and ensure `.env` is gitignored to avoid leaking credentials; required secrets: DATABASE_URL, REDIS_URL, CURRENCY_API_KEY, DEVISE_JWT_SECRET_KEY.Store secrets outside the repository; provide `.env.example` for local onboarding and ensure `.env` is gitignored to avoid leaking credentials; required secrets: DATABASE_URL, REDIS_URL, CURRENCY_API_KEY, DEVISE_JWT_SECRET_KEY.
+Store secrets outside the repository; provide `.env.example` for local onboarding and ensure `.env` is gitignored to avoid leaking credentials; required secrets: DATABASE_URL, CURRENCY_API_KEY, DEVISE_JWT_SECRET_KEY.
 
 
 
 ## Trade-offs## Trade-offs
 
-Favor pragmatic, well-tested solutions over premature optimization: simple service objects, Redis caching for external API calls (24hr TTL), and Rails conventions to keep the codebase maintainable; extracted concerns (Paginatable, ErrorResponses) for reusability; refactored test suite for conciseness while maintaining coverage; comprehensive logging and monitoring for production observability.Favor pragmatic, well-tested solutions over premature optimization: simple service objects, Redis caching for external API calls (24hr TTL), and Rails conventions to keep the codebase maintainable; extracted concerns (Paginatable, ErrorResponses) for reusability; refactored test suite for conciseness while maintaining coverage; comprehensive logging and monitoring for production observability.
+Favor pragmatic, well-tested solutions over premature optimization: simple service objects, Solid Cache/Queue for zero-Redis persistence, and Rails conventions to keep the codebase maintainable; extracted concerns (Paginatable, ErrorResponses, RateLimitResponder) for reusability; structured event reporting and comprehensive logging for production observability.
 
 
 
@@ -409,3 +409,37 @@ Favor pragmatic, well-tested solutions over premature optimization: simple servi
 **Trade-off**: Fewer individual test cases, but more focused and meaningful tests.**Trade-off**: Fewer individual test cases, but more focused and meaningful tests.
 
 
+
+
+---
+
+## Rails 8.1 Upgrade & Modernization ADRs (Eileen Codes Dual-Boot)
+
+### ADR-01: Step-by-Step Upgrade via Dual-Boot (`Gemfile` + `Gemfile.next`)
+**Decision**: Adopt the dual-boot workflow (`Gemfile` pinned to stable Rails `~> 8.1.4, >= 8.1.4.1` on Ruby `3.4.13`, plus `Gemfile.next` tracking `rails/rails` `main`) executed incrementally (`7.1 -> 7.2 -> Ruby 3.4 -> 8.0 -> 8.1 -> main`) with a dual CI matrix.
+**Rationale**:
+- Isolates breaking changes version by version (each bump verified before advancing)
+- Prevents "flag day" big-bang upgrades while keeping `Gemfile.next` continuously tested (`continue-on-error: true` in CI)
+- Surfaces upstream incompatibilities early (e.g., Rails 8.2 introducing native `ActionController::LogSubscriber` integration on `Rails.event`)
+
+### ADR-02: Zero-Redis Architecture with Solid Cache & Solid Queue (Primary DB)
+**Decision**: Replace Redis with database-backed **Solid Cache** (`config/cache.yml`, `solid_cache_entries`) and **Solid Queue** (`config/queue.yml`, `config/recurring.yml`, `solid_queue_*` tables) stored inside the existing single PostgreSQL database (and SQLite in development/test).
+**Rationale**:
+- Eliminates a dedicated Redis server dependency in Docker Compose, CI, and Fly.io production
+- Preserves the single-database Fly.io deployment topology (`./bin/rails db:prepare` on release) without requiring multi-DB provisioning
+- Pairs hourly `WarmExchangeRatesJob` pre-warming with Rails 8.1 `ActiveJob::Continuable` (`step(:warm_rates, start: 0)`) so interrupted warming jobs resume cleanly across Scale-to-Zero restarts
+
+### ADR-03: Declarative Input Normalization (`ActiveRecord::Base.normalizes`)
+**Decision**: Declare `normalizes :from_currency, :to_currency` (strip + uppercase) on `Transaction` and `normalizes :email` (strip + downcase) on `User`, reusing `Transaction.normalize_value_for` inside `Transactions::Create`.
+**Rationale**:
+- Centralizes data canonicalization inside models so queries (`User.find_by(email: ...)`), persistence, and exchange-rate cache keys stay consistent regardless of caller formatting
+
+### ADR-04: Defense-in-Depth Rate Limiting with Rails 8 `rate_limit`
+**Decision**: Layer Rails 8 controller `rate_limit` on `Api::V1::SessionsController` (10 req/min per IP) and `Api::V1::TransactionsController` (60 req/min per authenticated user), sharing `Api::V1::RateLimitResponder` to emit canonical `RATE_LIMIT_EXCEEDED` 429 JSON payloads alongside global `Rack::Attack` IP throttling backed by `Rails.cache`.
+**Rationale**:
+- Enables semantic, per-user rate limits after JWT authentication where IP-only middleware is too coarse (e.g., users behind corporate NAT)
+
+### ADR-05: Observability via Rails 8.1 Structured Event Reporting (`Rails.event`)
+**Decision**: Route domain and external API telemetry (`ApiCallLogger`, `Transactions::Create`) through `Rails.event.notify` with request/user context propagated from `Api::V1::BaseController#with_event_context`, consumed by `StructuredJsonEventSubscriber`.
+**Rationale**:
+- Decouples instrumentation from logger formatting, propagates `request_id` and `user_id` automatically across events, and avoids duplicating `action_controller.*` logs already handled by Lograge
