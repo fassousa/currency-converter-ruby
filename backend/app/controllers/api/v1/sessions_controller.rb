@@ -3,7 +3,16 @@
 module Api
   module V1
     class SessionsController < Devise::SessionsController
+      include RateLimitResponder
+
       respond_to :json
+
+      rate_limit to: 10,
+                 within: 1.minute,
+                 by: -> { request.remote_ip },
+                 store: Rails.cache,
+                 only: :create,
+                 with: -> { render_too_many_requests('Too many sign in attempts. Please try again later.') }
 
       private
 

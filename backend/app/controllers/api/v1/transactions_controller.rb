@@ -4,6 +4,14 @@ module Api
   module V1
     class TransactionsController < BaseController
       include Paginatable
+      include RateLimitResponder
+
+      rate_limit to: 60,
+                 within: 1.minute,
+                 by: -> { current_user&.id || request.remote_ip },
+                 store: Rails.cache,
+                 only: :create,
+                 with: -> { render_too_many_requests }
 
       # GET /api/v1/transactions
       # Returns transactions for the authenticated user with pagination

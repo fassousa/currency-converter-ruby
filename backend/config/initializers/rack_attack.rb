@@ -4,8 +4,10 @@
 module Rack
   class Attack
     ### Configure Cache ###
-    # Use Rails.cache by default (Redis recommended for production)
-    Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
+    # Share Rails.cache (Solid Cache in production) across instances and restarts
+    Rails.application.config.after_initialize do
+      Rack::Attack.cache.store = Rails.cache
+    end
 
     ### Throttle Configuration ###
 
