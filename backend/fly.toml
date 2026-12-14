@@ -26,15 +26,12 @@ console_command = '/rails/bin/rails console'
   min_machines_running = 0
   processes = ['app']
 
-  [[http_service.checks]]
-    interval = '30s'
-    timeout = '5s'
-    grace_period = '15s'
-    method = 'GET'
-    path = '/api/v1/health'
-    protocol = 'http'
-    tls_skip_verify = false
-
+  # Liveness only. Do NOT point Fly's HTTP checks at /api/v1/health:
+  # that endpoint checks Supabase and the external currency API, so a
+  # dependency outage would mark every machine unhealthy and cause a
+  # restart loop. /up only verifies that Rails booted. Readiness
+  # (/api/v1/health with Accept: application/json) is checked by CI and
+  # external monitoring instead. See DEPLOYMENT.md.
   [[http_service.checks]]
     interval = '10s'
     timeout = '2s'

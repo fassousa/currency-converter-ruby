@@ -5,27 +5,40 @@ module Api
     # Health check endpoint for monitoring
     class HealthController < BaseController
       skip_before_action :authenticate_user!, only: [:show]
+      skip_before_action :ensure_json_request, only: [:show]
 
       # GET /api/v1/health
       def show
-        health_status = {
-          status: 'healthy',
-          timestamp: Time.current.iso8601,
-          version: Rails.application.config.version || '1.0.0',
-          environment: Rails.env,
-          services: check_services,
-        }
+        services = check_services
+        healthy = healthy_services?(services)
 
-        render json: health_status, status: :ok
+        render json: health_payload(services, healthy),
+               status: healthy ? :ok : :service_unavailable
       rescue StandardError => e
-        render json: {
-          status: 'unhealthy',
-          timestamp: Time.current.iso8601,
-          error: e.message,
-        }, status: :service_unavailable
+        Rails.logger.error("Health check failed: #{e.class}: #{e.message}")
+        render json: health_payload({}, false, error: 'Health check failed'),
+               status: :service_unavailable
       end
 
       private
+
+      def health_payload(services, healthy, error: nil)
+        payload = {
+          status: healthy ? 'healthy' : 'unhealthy',
+          timestamp: Time.current.iso8601,
+          version: Rails.application.config.version || '1.0.0',
+          environment: Rails.env,
+          services: services,
+        }
+        payload[:error] = error if error
+        payload
+      end
+
+      def healthy_services?(services)
+        services[:database][:status] == 'up' &&
+          services[:cache][:status] == 'up' &&
+          services[:external_api][:status] == 'configured'
+      end
 
       def check_services
         {
@@ -39,7 +52,8 @@ module Api
         ActiveRecord::Base.connection.execute('SELECT 1')
         { status: 'up', message: 'Database is accessible' }
       rescue StandardError => e
-        { status: 'down', message: e.message }
+        Rails.logger.error("Health check database error: #{e.class}: #{e.message}")
+        { status: 'down', message: 'Database is not accessible' }
       end
 
       def check_cache
@@ -49,7 +63,8 @@ module Api
 
         { status: 'up', message: 'Cache is accessible' }
       rescue StandardError => e
-        { status: 'down', message: e.message }
+        Rails.logger.error("Health check cache error: #{e.class}: #{e.message}")
+        { status: 'down', message: 'Cache is not accessible' }
       end
 
       def check_external_api

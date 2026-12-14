@@ -2,154 +2,206 @@
 
 > 🌍 **Language:** [English](DEPLOYMENT.md) | **Português**
 
-A API Currency Converter está implantada no Fly.io com scale-to-zero automatizado e conectada ao Supabase PostgreSQL.
+A API Currency Converter está implantada no **Fly.io** com scale-to-zero automatizado e conectada ao **Supabase PostgreSQL**. Este guia cobre a configuração de produção, health checks, secrets e as falhas mais comuns.
 
-## Ambiente de Produção
+## Ambiente de produção
 
 - **URL:** https://currency-converter-ruby.fly.dev
-- **Docs API:** https://currency-converter-ruby.fly.dev/api-docs  
-- **Plataforma:** Fly.io (Região: `gru` - São Paulo)
-- **Stack:** Fly Machines (Scale-to-Zero) + Puma + Supabase PostgreSQL + Redis / Memory Store
-- **SSL:** Fly Proxy TLS (renovação automática)
+- **Docs API:** https://currency-converter-ruby.fly.dev/api-docs
+- **Plataforma:** Fly.io (região `gru` — São Paulo), Fly Machines com scale-to-zero
+- **App:** `currency-converter-ruby`
+- **Banco:** Supabase PostgreSQL (pooler porta 6543 ou session porta 5432)
+- **Cache/Jobs:** Solid Cache + Solid Queue (PostgreSQL; sem Redis em produção)
+- **TLS:** Fly Proxy (automático)
 
-## Implantação Automatizada
+## Health checks: liveness vs readiness
 
-A implantação em produção acontece automaticamente quando o código é enviado para a branch `main`:
+São **dois checks diferentes**; não confunda:
 
-1. **Execução de Testes** - RSpec (190 testes), RuboCop, Brakeman
-2. **Scan de Segurança** - Bundler Audit  
-3. **Deploy** - SSH no servidor, pull do código, migração do BD, reiniciar Puma
-4. **Health Check** - Verificar endpoint /api/v1/health
+| Endpoint | Para que serve | Depende de | Usado por |
+|---|---|---|---|
+| `GET /up` | **Liveness** — Rails subiu | Nada externo | Check HTTP do Fly (`backend/fly.toml`) |
+| `GET /api/v1/health` | **Readiness** — DB, cache e API externa | Supabase + `CURRENCY_API_KEY` | CI e monitoramento externo |
 
-## Implantação Manual
-
-```bash
-ssh deploy@161.35.142.103
-cd /home/deploy/currency-converter-ruby/backend
-git pull origin main
-bundle install
-RAILS_ENV=production rails db:migrate
-sudo systemctl restart puma
-```
-
-## Configuração HTTPS
-
-A aplicação está protegida com HTTPS usando um certificado SSL gratuito do Let's Encrypt.
-
-### Passos da Configuração Inicial
-
-1. **Configuração do Domínio:**
-   - Domínio gratuito do DuckDNS: `currencyconverter.duckdns.org`
-   - Apontado para o IP do servidor: `161.35.142.103`
-
-2. **Instalação do Certbot:**
-   ```bash
-   sudo apt update
-   sudo apt install certbot python3-certbot-nginx -y
-   ```
-
-3. **Configuração do Nginx:**
-   - Atualizado `server_name` em `/etc/nginx/sites-available/currency-converter`
-   - Alterado de IP para domínio: `currencyconverter.duckdns.org`
-
-4. **Geração do Certificado SSL:**
-   ```bash
-   sudo certbot --nginx -d currencyconverter.duckdns.org
-   ```
-   
-   O Certbot automaticamente:
-   - Obtém certificado SSL do Let's Encrypt
-   - Configura o Nginx para HTTPS
-   - Configura redirecionamento de HTTP para HTTPS
-   - Configura renovação automática
-
-5. **Verificação:**
-   ```bash
-   curl https://currencyconverter.duckdns.org/api-docs
-   ```
-
-## Configuração de Ambiente
+### `/up` — liveness
 
 ```bash
-# Variáveis de ambiente necessárias
-RAILS_ENV=production
-DATABASE_URL=postgresql://user:pass@localhost/currency_converter_production
-REDIS_URL=redis://localhost:6379/0
-CURRENCY_API_KEY=your_api_key
-DEVISE_JWT_SECRET_KEY=your_jwt_secret
-SECRET_KEY_BASE=your_secret_key_base
+curl -i https://currency-converter-ruby.fly.dev/up
+# HTTP/2 200
+# <!DOCTYPE html><html><body style="background-color: green"></body></html>
 ```
 
-## Stack do Servidor
+O `fly.toml` aponta o check do Fly **somente para `/up`**. O Fly reinicia máquinas cujo check falha; se apontasse para `/api/v1/health`, uma queda do Supabase ou uma API key ausente marcaria todas as máquinas como unhealthy e causaria restart loop. Dependência externa fora não deve reiniciar a aplicação.
 
-**Servidor Web:** Nginx (reverse proxy)  
-**Servidor de App:** Puma (2 workers, 5 threads)  
-**Banco de Dados:** PostgreSQL 14  
-**Cache:** Redis 7  
-
-## Health Check
+### `/api/v1/health` — readiness
 
 ```bash
-curl -H "Accept: application/json" https://currency-converter-ruby.fly.dev/api/v1/health
+curl -sS -H 'Accept: application/json' \
+  https://currency-converter-ruby.fly.dev/api/v1/health | jq
 ```
 
-Resposta esperada:
+O endpoint é público, não exige autenticação e não depende mais do header `Accept` (use o header mesmo assim em clientes/monitoramento). Retorna:
+
+- **200** com `status: "healthy"` **somente se os três estiverem OK:**
+  - `services.database.status == "up"`
+  - `services.cache.status == "up"`
+  - `services.external_api.status == "configured"`
+- **503** com `status: "unhealthy"` se qualquer um deles estiver fora.
+
+Exemplo saudável:
+
 ```json
 {
   "status": "healthy",
+  "timestamp": "2026-12-14T20:43:41Z",
+  "version": "1.0.0",
+  "environment": "production",
   "services": {
-    "database": {"status": "up"},
-    "cache": {"status": "up"},
-    "external_api": {"status": "configured"}
+    "database": {"status": "up", "message": "Database is accessible"},
+    "cache": {"status": "up", "message": "Cache is accessible"},
+    "external_api": {"status": "configured", "message": "API key is configured"}
   }
 }
 ```
 
+Exemplo unhealthy (HTTP 503):
+
+```json
+{
+  "status": "unhealthy",
+  "services": {
+    "database": {"status": "down", "message": "Database is not accessible"},
+    "cache": {"status": "up", "message": "Cache is accessible"},
+    "external_api": {"status": "not_configured", "message": "API key is missing"}
+  }
+}
+```
+
+**Sem segredos na resposta.** Erros brutos de conexão ficam no log do servidor (`fly logs`) e a resposta traz apenas mensagem genérica. Use `services` como sinal de readiness; não faça `grep` apenas da palavra `healthy`.
+
+### Health check no CI
+
+O job de deploy no GitHub Actions valida o JSON, não uma substring:
+
+```bash
+curl -sS -H 'Accept: application/json' .../api/v1/health
+# jq verifica: .status == "healthy" E
+#   .services.database.status == "up" E
+#   .services.cache.status == "up" E
+#   .services.external_api.status == "configured"
+```
+
+## Implantação automática
+
+Produção é implantada a cada push em `main` (`.github/workflows/ci-cd.yml`):
+
+1. **Testes e lint** — RSpec, RuboCop, Brakeman
+2. **Segurança** — Bundler Audit
+3. **Deploy** — `flyctl deploy --remote-only` (secret `FLY_API_TOKEN`)
+4. **Readiness** — valida HTTP 200 + os três campos de serviço acima
+
+O Fly executa `./bin/rails db:prepare` como release command (`backend/fly.toml`). Se o banco estiver inacessível, **o deploy deve falhar**; não desative o release command para contornar. `SKIP_DB_PREPARE=true` só evita o `db:prepare` do entrypoint no boot; não substitui o release command.
+
+## Implantação manual
+
+```bash
+fly auth login
+fly status -a currency-converter-ruby
+fly logs -a currency-converter-ruby
+fly secrets list -a currency-converter-ruby
+cd backend
+fly deploy -a currency-converter-ruby
+```
+
+Se o release command falhar por causa do banco, corrija o `DATABASE_URL` primeiro (abaixo). Depois, rode migrações manualmente se precisar:
+
+```bash
+fly ssh console -a currency-converter-ruby -C './bin/rails db:prepare'
+```
+
+## Ambiente e secrets
+
+Defina secrets de produção com `fly secrets set` (nunca commit):
+
+```bash
+fly secrets set -a currency-converter-ruby \
+  'DATABASE_URL=postgresql://postgres.<PROJECT_REF>:<URL_ENCODED_PASSWORD>@aws-0-sa-east-1.pooler.supabase.com:6543/postgres?sslmode=require' \
+  'CURRENCY_API_KEY=<your_currencyapi_key>' \
+  'DEVISE_JWT_SECRET_KEY=<random_secret>' \
+  'SECRET_KEY_BASE=<random_secret>'
+```
+
+- `DATABASE_URL` — string do Supabase. No **transaction pooler**, porta `6543` e usuário `postgres.<project-ref>`; em session/direct, porta `5432`. Faça URL-encode de caracteres especiais da senha. O project ref precisa ser do projeto Supabase realmente ativo.
+- `CURRENCY_API_KEY` — chave do https://currencyapi.com/. Ausente → `/api/v1/health` retorna 503 com `external_api.status=not_configured`; os endpoints de conversão não conseguem buscar cotações.
+- `DEVISE_JWT_SECRET_KEY`, `SECRET_KEY_BASE` — necessários para assinatura de auth/sessão; gere com `SecureRandom.hex(64)`.
+- `REDIS_URL` **não** é necessário em produção; Solid Cache/Solid Queue usam PostgreSQL. Desenvolvimento local pode usar Redis ou memory store.
+
+Depois de mudar secrets, faça deploy/restart para a app pegar os valores:
+
+```bash
+fly deploy -a currency-converter-ruby
+# ou: fly apps restart currency-converter-ruby
+```
+
+## Troubleshooting
+
+### `tenant/user postgres.<ref> not found` / `sign_in` retorna 500
+
+Sintoma no `/api/v1/health` (com `Accept: application/json`) ou no `fly logs`:
+
+```
+FATAL: (ENOTFOUND) tenant/user postgres.<ref> not found
+```
+
+A app está no ar, mas o Supabase/PostgREST não acha o tenant. Causas comuns:
+
+1. O projeto Supabase está **pausado ou foi deletado**; o host do projeto pode não resolver. Confira o dashboard e o project ref.
+2. `DATABASE_URL` aponta para um **projeto/ref antigo** ou usuário/porta que não batem com o pooler.
+3. Senha sem URL-encode ou usuário diferente de `postgres.<project-ref>` no pooler.
+
+Correção:
+
+1. Confirme o projeto ativo no Supabase e copie a string de **Connection Pooler** (transaction, porta `6543`) ou session em **Connect**.
+2. Atualize o secret com usuário, host, porta e senha URL-encoded corretos.
+3. Redeploy; se o release command falhar, corrija o banco primeiro e rode `db:prepare` manualmente.
+4. Verifique:
+
+```bash
+curl -sS -H 'Accept: application/json' \
+  https://currency-converter-ruby.fly.dev/api/v1/health | jq
+# database.status precisa ser "up"; POST /api/v1/auth/sign_in não deve mais dar 500
+```
+
+### `external_api.status = not_configured`
+
+`CURRENCY_API_KEY` está ausente nos secrets do Fly. Configure com `fly secrets set` e redeploy.
+
+### `415 Unsupported Media Type` no `/api/v1/health`
+
+Clientes/monitoramento antigos não enviavam `Accept: application/json`. O health não depende mais de content negotiation; use o header mesmo assim. Se o 415 aparecer em outras rotas, envie `Accept: application/json` (e `Content-Type: application/json` em POST/PUT/PATCH).
+
+### O Fly diz que está up, mas chamadas à API falham
+
+`/up` só prova que o Rails subiu. Verifique readiness (`/api/v1/health`) e `fly logs`. Máquina verde no Fly não significa banco ou API externa saudáveis.
+
+### Deploy passou, mas o banco está vazio / migrações não rodaram
+
+Confira o release command no `fly logs`. Lembre: `SKIP_DB_PREPARE=true` só vale para o entrypoint do container, não para o release command do Fly. Se precisar:
+
+```bash
+fly ssh console -a currency-converter-ruby -C './bin/rails db:prepare'
+```
+
 ## Pipeline CI/CD
 
-Automatizado via GitHub Actions (`.github/workflows/ci-cd.yml`):
-- Executa testes e scans de segurança a cada push
-- Faz deploy em produção na branch main
-- Verifica health check após o deployment
+- `.github/workflows/ci-cd.yml` roda RSpec, RuboCop, Brakeman e Bundler Audit.
+- Deploy usa `flyctl deploy --remote-only` com `FLY_API_TOKEN`.
+- O job pós-deploy valida `status`, `services.database.status`, `services.cache.status` e `services.external_api.status`; falha se unhealthy.
+- O health check usa `curl` + `jq` (sem `grep "healthy"`).
 
 ## Segurança
 
-- ✅ Rate limiting (100 req/min)
-- ✅ CORS configurado  
-- ✅ Headers de segurança
-- ✅ Scan automático de vulnerabilidades
-- ✅ HTTPS com SSL Let's Encrypt
-- ✅ Certificados SSL com renovação automática
-
-## Gerenciamento de Certificado SSL
-
-O certificado SSL é gerenciado pelo Let's Encrypt e renova automaticamente a cada 90 dias.
-
-**Detalhes do Certificado:**
-- Domínio: currencyconverter.duckdns.org
-- Provedor: Let's Encrypt
-- Localização: `/etc/letsencrypt/live/currencyconverter.duckdns.org/`
-- Renovação automática: Configurada via Certbot
-
-**Renovação Manual do SSL (se necessário):**
-```bash
-ssh deploy@161.35.142.103
-sudo certbot renew
-sudo systemctl reload nginx
-```
-
-**Testar Renovação Automática:**
-```bash
-sudo certbot renew --dry-run
-```
-
-## Monitoramento
-
-- Logging JSON estruturado (Lograge)
-- Detecção de requisições lentas (>1s)
-- Métricas de performance por requisição
-- Rastreamento de erros via Rails logger
-
----
-
-**Configuração completa do CI/CD:** `.github/workflows/ci-cd.yml`
+- Rate limiting (Rails 8 `rate_limit` + Rack::Attack)
+- CORS configurado; security headers; Brakeman + Bundler Audit
+- HTTPS via Fly Proxy; HSTS habilitado
+- Secrets só no Fly secrets; health não expõe erros brutos de conexão
