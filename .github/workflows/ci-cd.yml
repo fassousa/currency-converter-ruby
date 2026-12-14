@@ -126,17 +126,25 @@ jobs:
 
       - name: Health Check
         run: |
-          echo "🏥 Verifying production health check..."
+          echo "🏥 Verifying production readiness (/api/v1/health)..."
           for i in {1..5}; do
-            RESPONSE=$(curl -sf -H "Accept: application/json" https://currency-converter-ruby.fly.dev/api/v1/health || true)
-            if echo "$RESPONSE" | grep -q "healthy"; then
-              echo "✅ Production is healthy! ($RESPONSE)"
+            HTTP_CODE=$(curl -sS --max-time 20 -o /tmp/health.json -w '%{http_code}' \
+              -H "Accept: application/json" \
+              https://currency-converter-ruby.fly.dev/api/v1/health || true)
+            BODY=$(cat /tmp/health.json 2>/dev/null || true)
+            STATUS=$(printf '%s' "$BODY" | jq -r '.status // empty' 2>/dev/null || true)
+            DB=$(printf '%s' "$BODY" | jq -r '.services.database.status // empty' 2>/dev/null || true)
+            CACHE=$(printf '%s' "$BODY" | jq -r '.services.cache.status // empty' 2>/dev/null || true)
+            API=$(printf '%s' "$BODY" | jq -r '.services.external_api.status // empty' 2>/dev/null || true)
+            if [ "$HTTP_CODE" = "200" ] && [ "$STATUS" = "healthy" ] && [ "$DB" = "up" ] && [ "$CACHE" = "up" ] && [ "$API" = "configured" ]; then
+              echo "✅ Production is healthy: status=$STATUS database=$DB cache=$CACHE external_api=$API"
               exit 0
             fi
-            echo "⚠️ Retry $i/5..."
-            sleep 3
+            echo "⚠️ Attempt $i/5: http=$HTTP_CODE status=$STATUS database=$DB cache=$CACHE external_api=$API"
+            printf '%s\n' "$BODY" | jq . 2>/dev/null || printf '%s\n' "$BODY"
+            sleep 5
           done
-          echo "❌ Health check failed!"
+          echo "❌ Health check failed: expected http=200, status=healthy, database=up, cache=up, external_api=configured"
           exit 1
 
       - name: Deployment summary
@@ -145,4 +153,3 @@ jobs:
           echo "🎉 Verified at https://currency-converter-ruby.fly.dev"
           echo "📌 Commit: ${{ github.sha }}"
           echo "👤 By: ${{ github.actor }}"
-
