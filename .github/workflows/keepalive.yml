@@ -1,0 +1,43 @@
+name: Supabase keepalive
+
+on:
+  schedule:
+    # Daily at 09:17 BRT (12:17 UTC) — keeps the Free Plan project active.
+    - cron: '17 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    name: Ping production readiness and touch a table
+    runs-on: ubuntu-latest
+    steps:
+      - name: Readiness check (touches the database)
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 60 \
+            -H 'Accept: application/json' \
+            https://currency-converter-ruby.fly.dev/api/v1/health \
+            -o /tmp/health.json
+          cat /tmp/health.json | jq .
+          jq -e '
+            .status == "healthy" and
+            .services.database.status == "up" and
+            .services.cache.status == "up" and
+            .services.external_api.status == "configured"
+          ' /tmp/health.json >/dev/null
+
+      - name: Touch users table (invalid sign-in, expected 401)
+        run: |
+          set -euo pipefail
+          code=$(curl -sS --max-time 60 -o /tmp/signin.json -w '%{http_code}' \
+            -X POST \
+            -H 'Content-Type: application/json' \
+            -H 'Accept: application/json' \
+            -d '{"user":{"email":"keepalive@example.com","password":"keepalive-not-a-real-password"}}' \
+            https://currency-converter-ruby.fly.dev/api/v1/auth/sign_in)
+          echo "HTTP $code"
+          cat /tmp/signin.json
+          test "$code" = "401"
