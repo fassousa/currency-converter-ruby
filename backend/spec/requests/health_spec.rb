@@ -8,7 +8,6 @@ RSpec.describe 'Health Check' do
 
     before do
       allow(ActiveRecord::Base.connection).to receive(:execute).with('SELECT 1').and_return(nil)
-      allow(Rails.cache).to receive_messages(write: true, read: 1, delete: true)
     end
 
     it 'returns 200 and healthy when database, cache and external API are OK' do
